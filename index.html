@@ -65,7 +65,7 @@ const renderer=new T.WebGLRenderer({canvas,antialias:true});
 renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
 const scene=new T.Scene();scene.background=new T.Color(0x0b0e1a);scene.fog=new T.Fog(0x0b0e1a,18,46);
 const cam=new T.PerspectiveCamera(45,1,.1,100);
-let camA=.5,camH=2.6,camR=17;
+let camA=.5,camH=innerWidth/innerHeight<.8?2:2.6,camR=innerWidth/innerHeight<.8?20:17;
 function place(){cam.position.set(Math.sin(camA)*camR,camH,Math.cos(camA)*camR);cam.lookAt(0,-.6,0);}
 function size(){renderer.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();}
 addEventListener('resize',size);size();place();
@@ -202,7 +202,7 @@ function loop(now){requestAnimationFrame(loop);dt=Math.min(.05,(now-last)/1000);
   for(const k in sl){sl[k].v.textContent=cur[k].toFixed(1);if(document.activeElement!==sl[k].i)sl[k].i.value=cur[k].toFixed(2);}
   renderer.render(scene,cam);}
 requestAnimationFrame(loop);
-window.__VER="1.0.2";
+window.__VER="1.0.3";
 })();
 </script>
 </body>
