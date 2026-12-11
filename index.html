@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>舞动机器人</title>
+<style>
+:root{--panel:rgba(20,24,44,.9);--line:#2b3257;--txt:#e8ecff;--dim:#8d96c4;--acc:#5eead4;--acc2:#818cf8;--hot:#fb7185}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#0b0e1a;color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+#c{position:fixed;inset:0;display:block;touch-action:none;cursor:grab}
+.top{position:fixed;top:0;left:0;right:0;padding:14px 16px;display:flex;align-items:center;gap:12px;pointer-events:none;background:linear-gradient(rgba(11,14,26,.9),transparent)}
+.top h1{font-size:18px;font-weight:700}
+.top h1 span{color:var(--acc)}
+.badge{font-size:12px;color:var(--acc);border:1px solid var(--line);border-radius:999px;padding:3px 10px;background:var(--panel)}
+.sheet{position:fixed;left:0;right:0;bottom:0;max-height:50vh;overflow-y:auto;background:var(--panel);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);border-radius:20px 20px 0 0;padding:12px 14px 22px;transition:transform .25s}
+.sheet.hide{transform:translateY(calc(100% - 48px))}
+.grab{display:flex;justify-content:space-between;align-items:center;cursor:pointer;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.grab b{font-size:15px}.grab small{color:var(--dim);font-size:12px}
+.sec{margin:12px 0 6px;font-size:12px;color:var(--dim)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--txt);border-radius:999px;padding:8px 14px;font-size:14px;cursor:pointer}
+.chip:active{transform:scale(.95)}
+.chip.on{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#06121a;border-color:transparent;font-weight:700}
+.row{display:flex;align-items:center;gap:10px;margin:6px 0;font-size:13px}
+.row label{width:56px;color:var(--dim);flex:none}
+input[type=range]{flex:1;min-width:0;accent-color:var(--acc);height:28px}
+.val{width:40px;text-align:right;font-variant-numeric:tabular-nums;color:var(--acc);flex:none}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}
+@media(max-width:560px){.grid2{grid-template-columns:1fr}}
+.kfs{display:flex;gap:8px;overflow-x:auto;padding:8px 0 2px;min-height:20px}
+.kf{flex:none;width:64px;height:40px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.05);font-size:12px;color:var(--txt);cursor:pointer}
+.hint{font-size:12px;color:var(--dim);margin-top:8px;line-height:1.6}
+#toast{position:fixed;top:64px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.85);padding:8px 16px;border-radius:999px;font-size:13px;opacity:0;transition:.3s;pointer-events:none;white-space:nowrap}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="top"><h1>🤖 舞动<span>机器人</span></h1><span class="badge" id="st">摇摆舞</span></div>
+<div id="toast"></div>
+<div class="sheet" id="sheet">
+  <div class="grab" id="grab"><b>控制台</b><small>点此收起 / 展开</small></div>
+  <div class="sec">内置舞步</div>
+  <div class="chips" id="dances"></div>
+  <div class="row"><label>速度</label><input type="range" id="bpm" min="60" max="180" value="112"><span class="val" id="bpmv">112</span></div>
+  <div class="row"><label>音量</label><input type="range" id="vol" min="0" max="100" value="60"><span class="val" id="volv">60</span></div>
+  <div class="sec">手动关节（拖动滑块 = 自由摆姿势）</div>
+  <div class="grid2" id="joints"></div>
+  <div class="sec">我的编舞：摆姿势 → 记录 → 至少 2 个 → 播放</div>
+  <div class="chips">
+    <button class="chip" id="bPose">📷 记录当前姿势</button>
+    <button class="chip" id="bPlayMy">▶ 播放我的舞蹈</button>
+    <button class="chip" id="bClear">清空</button>
+  </div>
+  <div class="kfs" id="kfs"></div>
+  <div class="hint">拖动画面旋转视角，滚轮 / 双指缩放。音量拖到 0 即静音。</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+'use strict';
+const T=THREE,canvas=document.getElementById('c');
+const renderer=new T.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+const scene=new T.Scene();scene.background=new T.Color(0x0b0e1a);scene.fog=new T.Fog(0x0b0e1a,18,46);
+const cam=new T.PerspectiveCamera(45,1,.1,100);
+let camA=.5,camH=2.4,camR=16;
+function place(){cam.position.set(Math.sin(camA)*camR,camH,Math.cos(camA)*camR);cam.lookAt(0,cam.aspect<.8?-1.1:-.4,0);}
+function size(){renderer.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();}
+addEventListener('resize',size);size();place();
+
+scene.add(new T.HemisphereLight(0x9fb4ff,0x1a1030,.8));
+const spot=new T.SpotLight(0xffffff,1.2,50,.6,.5);scene.add(spot);
+const p1=new T.PointLight(0x5eead4,1.5,30),p2=new T.PointLight(0x818cf8,1.5,30);
+p1.position.set(-7,5,3);p2.position.set(7,5,-3);scene.add(p1,p2);
+const grid=new T.GridHelper(40,40,0x5eead4,0x2b3257);grid.material.transparent=true;grid.material.opacity=.35;scene.add(grid);
+const ring=new T.Mesh(new T.RingGeometry(3.2,3.4,64),new T.MeshBasicMaterial({color:0x5eead4,side:T.DoubleSide,transparent:true}));
+ring.rotation.x=-Math.PI/2;ring.position.y=.02;scene.add(ring);
+
+// ---------- robot ----------
+const M={white:new T.MeshStandardMaterial({color:0xf1f5ff,roughness:.35,metalness:.3}),
+  dark:new T.MeshStandardMaterial({color:0x232a4d,roughness:.5,metalness:.5}),
+  glow:new T.MeshStandardMaterial({color:0x5eead4,emissive:0x5eead4,emissiveIntensity:.9}),
+  hot:new T.MeshStandardMaterial({color:0xfb7185,emissive:0xfb7185,emissiveIntensity:.7})};
+function box(w,h,d,mat,x,y,z,g){const m=new T.Mesh(new T.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);g.add(m);return m;}
+const root=new T.Group();scene.add(root);
+const body=new T.Group();root.add(body);
+box(2,2.3,1.2,M.white,0,2.55,0,body);
+box(.9,.5,.1,M.glow,0,2.75,.62,body);
+box(1.6,.25,1.3,M.dark,0,1.3,0,body);
+const neck=new T.Group();neck.position.set(0,3.8,0);body.add(neck);
+box(.5,.3,.5,M.dark,0,.1,0,neck);
+box(1.4,1.2,1.2,M.white,0,.95,0,neck);
+box(.36,.5,.1,M.dark,-.35,1.05,.62,neck);box(.36,.5,.1,M.dark,.35,1.05,.62,neck);
+const eyeL=box(.22,.22,.12,M.glow,-.35,1.05,.66,neck),eyeR=box(.22,.22,.12,M.glow,.35,1.05,.66,neck);
+box(.7,.12,.1,M.hot,0,.6,.62,neck);
+box(.08,.5,.08,M.dark,0,1.75,0,neck);
+const antB=box(.22,.22,.22,M.hot,0,2.05,0,neck);
+function arm(s){const sh=new T.Group();sh.position.set(1.25*s,3.45,0);body.add(sh);
+  box(.7,.7,.7,M.dark,0,0,0,sh);box(.3,1,.3,M.white,0,-.75,0,sh);
+  const el=new T.Group();el.position.set(0,-1.3,0);sh.add(el);
+  box(.4,.4,.4,M.dark,0,0,0,el);box(.26,.9,.26,M.white,0,-.6,0,el);box(.34,.34,.34,M.glow,0,-1.15,0,el);return{sh,el};}
+function leg(s){const hp=new T.Group();hp.position.set(.5*s,1.2,0);body.add(hp);
+  box(.42,1,.42,M.white,0,-.6,0,hp);
+  const kn=new T.Group();kn.position.set(0,-1.15,0);hp.add(kn);
+  box(.46,.3,.46,M.dark,0,0,0,kn);box(.38,.95,.38,M.white,0,-.55,0,kn);box(.5,.22,.8,M.dark,0,-1.12,.15,kn);return{hp,kn};}
+const AL=arm(-1),AR=arm(1),LL=leg(-1),LR=leg(1);
+const J=[
+ ['头部转',v=>neck.rotation.y=v,-1.2,1.2],['头歪',v=>neck.rotation.z=v,-.7,.7],
+ ['身体转',v=>body.rotation.y=v,-1.2,1.2],['身体倾',v=>body.rotation.z=v,-.5,.5],
+ ['左肩抬',v=>AL.sh.rotation.x=v,-3,3],['左肩展',v=>AL.sh.rotation.z=v,-.2,3],['左肘',v=>AL.el.rotation.x=v,-2.5,.2],
+ ['右肩抬',v=>AR.sh.rotation.x=v,-3,3],['右肩展',v=>AR.sh.rotation.z=v,-3,.2],['右肘',v=>AR.el.rotation.x=v,-2.5,.2],
+ ['左腿',v=>LL.hp.rotation.x=v,-1.5,1.5],['左膝',v=>LL.kn.rotation.x=v,-2.2,0],
+ ['右腿',v=>LR.hp.rotation.x=v,-1.5,1.5],['右膝',v=>LR.kn.rotation.x=v,-2.2,0]];
+const Z={},cur={};J.forEach(j=>{Z[j[0]]=0;cur[j[0]]=0;});
+let y0=0,rootY=0,x0=0,rootX=0,dt=1/60;
+function apply(){const f=1-Math.pow(.0004,dt);
+  for(const k in Z)cur[k]+=(Z[k]-cur[k])*f;
+  rootY+=(y0-rootY)*f;rootX+=(x0-rootX)*f;
+  J.forEach(j=>j[1](cur[j[0]]));root.position.y=rootY;root.position.x=rootX;}
+
+// ---------- presets ----------
+const P={};
+const sin=Math.sin,PI=Math.PI;
+function reset(){for(const k in Z)Z[k]=0;y0=0;x0=0;}
+P['待机']=t=>{reset();Z['头部转']=sin(t*PI)*.3;Z['左肩展']=.15;Z['右肩展']=-.15;y0=sin(t*PI)*.05;};
+P['摇摆舞']=t=>{reset();const s=sin(t*2*PI);Z['身体倾']=s*.25;Z['头歪']=-s*.25;Z['左肩展']=.3+Math.max(0,s)*2.2;Z['右肩展']=-.3-Math.max(0,-s)*2.2;
+  Z['左肘']=Z['右肘']=-.6;y0=Math.abs(s)*.12;x0=s*.5;};
+P['机械舞']=t=>{reset();const s=[1,-1,1,-1][Math.floor(t*2)%4];Z['身体转']=s*.6;Z['头部转']=-s*.9;Z['左肩抬']=-1.5*s;Z['右肩抬']=1.5*s;Z['左肘']=Z['右肘']=-1.4;y0=(Math.floor(t*2)%2)*.15;};
+P['甩手舞']=t=>{reset();const s=sin(t*4*PI);Z['左肩抬']=s*2.6;Z['右肩抬']=-s*2.6;Z['左肘']=Z['右肘']=-.3;Z['身体倾']=sin(t*2*PI)*.2;Z['头歪']=-Z['身体倾'];y0=Math.abs(s)*.08;};
+P['太空步']=t=>{reset();const a=sin((t%2)*PI);Z['左腿']=a*.9;Z['左膝']=Math.max(0,-a)*1.2;Z['右腿']=-a*.9;Z['右膝']=Math.max(0,a)*1.2;Z['身体倾']=.15;Z['头部转']=.5;x0=sin(t*PI)*1.2;
+  Z['左肩抬']=Z['右肩抬']=-.4;Z['左肘']=Z['右肘']=-.5;};
+P['抖肩']=t=>{reset();const s=sin(t*16*PI);Z['左肩抬']=s*.5-.3;Z['右肩抬']=-s*.5-.3;Z['左肩展']=.9;Z['右肩展']=-.9;Z['左肘']=Z['右肘']=-1.6;Z['头部转']=sin(t*PI)*.6;y0=Math.abs(s)*.05;Z['身体转']=sin(t*PI/2)*.5;};
+P['广播体操']=t=>{reset();const S=[[0,0,0,0,0,0],[2.9,.2,-.6,2.9,-.2,-.6],[0,2.9,-1.5,0,-2.9,-1.5],[-1.5,0,-1.2,1.5,0,-1.2]];
+  const i=Math.floor(t/2)%4,n=(i+1)%4,u=Math.min(1,(t%2)/.5),e=u*u*(3-2*u),N=['左肩抬','左肩展','左肘','右肩抬','右肩展','右肘'];
+  N.forEach((k,j)=>Z[k]=S[i][j]+(S[n][j]-S[i][j])*e);
+  if(i===3){Z['左腿']=Z['右腿']=-.8*e;Z['左膝']=Z['右膝']=1.2*e;y0=-.45*e;}Z['头部转']=sin(t*PI/2)*.4;};
+P['狂舞']=t=>{reset();const s=sin(t*4*PI),c=Math.cos(t*4*PI);Z['左肩抬']=s*2.8;Z['右肩抬']=c*2.8;Z['左肩展']=.6+c;Z['右肩展']=-.6+s;Z['左肘']=Z['右肘']=-.4;
+  Z['身体转']=s*.7;Z['身体倾']=c*.25;Z['头部转']=-s*.8;Z['左腿']=Math.max(0,s);Z['右腿']=Math.max(0,-s);Z['左膝']=Z['右膝']=.4;y0=Math.abs(s)*.3;x0=c*.6;};
+
+let dance='摇摆舞',kfs=[],myPlay=false;
+function step(t){if(myPlay&&kfs.length){const n=kfs.length,i=Math.floor(t)%n,j=(i+1)%n,u=t%1,e=u*u*(3-2*u),a=kfs[i],b=kfs[j];
+    for(const k in Z)Z[k]=a.p[k]+(b.p[k]-a.p[k])*e;y0=a.y+(b.y-a.y)*e;x0=a.x+(b.x-a.x)*e;}
+  else P[dance](t);}
+
+// ---------- audio ----------
+let ac=null,master=null,music=true,vol=.6,bpm=112,nextBeat=0,beatN=0;
+function audio(){if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();master=ac.createGain();master.gain.value=vol;master.connect(ac.destination);}
+  if(ac.state==='suspended')ac.resume();}
+function kick(t){const o=ac.createOscillator(),g=ac.createGain();o.frequency.setValueAtTime(150,t);o.frequency.exponentialRampToValueAtTime(45,t+.12);
+  g.gain.setValueAtTime(.9,t);g.gain.exponentialRampToValueAtTime(.001,t+.25);o.connect(g);g.connect(master);o.start(t);o.stop(t+.3);}
+function hat(t,q){const b=ac.createBuffer(1,2000,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<2000;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/2000,3);
+  const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();s.buffer=b;f.type='highpass';f.frequency.value=7000;
+  g.gain.value=q?.5:.2;s.connect(f);f.connect(g);g.connect(master);s.start(t);}
+function bass(t,n){const o=ac.createOscillator(),g=ac.createGain(),f=ac.createBiquadFilter();o.type='sawtooth';o.frequency.value=55*Math.pow(2,[0,0,7,5,3,7,10,7][n%8]/12);
+  f.type='lowpass';f.frequency.value=500;g.gain.setValueAtTime(.35,t);g.gain.exponentialRampToValueAtTime(.001,t+.22);o.connect(f);f.connect(g);g.connect(master);o.start(t);o.stop(t+.25);}
+function pluck(t,n){const o=ac.createOscillator(),g=ac.createGain();o.type='square';o.frequency.value=440*Math.pow(2,[0,3,7,10,12,10,7,3][n%8]/12);
+  g.gain.setValueAtTime(.07,t);g.gain.exponentialRampToValueAtTime(.001,t+.18);o.connect(g);g.connect(master);o.start(t);o.stop(t+.2);}
+function sched(){if(!music||vol===0)return;const h=60/bpm/2;if(nextBeat<ac.currentTime)nextBeat=ac.currentTime+.05;
+  while(nextBeat<ac.currentTime+.15){const t=nextBeat,b=beatN%8;kick(t);if(b%2)hat(t);hat(t+h/2,b%4===3);bass(t,b);pluck(t,b);beatN++;nextBeat+=h;}}
+
+// ---------- UI ----------
+const $=id=>document.getElementById(id);
+const dc=$('dances'),sl={};
+function sync(on){[...dc.children].forEach(c=>c.classList.remove('on'));if(on)on.classList.add('on');}
+Object.keys(P).forEach((k,i)=>{const b=document.createElement('button');b.className='chip'+(i===0?' on':'');b.textContent=k;
+  b.onclick=()=>{audio();dance=k;myPlay=false;sync(b);$('st').textContent=k;};dc.appendChild(b);});
+$('bpm').oninput=e=>{bpm=+e.target.value;$('bpmv').textContent=bpm;};
+$('vol').oninput=e=>{vol=e.target.value/100;$('volv').textContent=e.target.value;if(master)master.gain.value=vol;};
+$('grab').onclick=()=>$('sheet').classList.toggle('hide');
+J.forEach(j=>{const r=document.createElement('div');r.className='row';
+  r.innerHTML='<label>'+j[0]+'</label><input type="range" min="'+j[2]+'" max="'+j[3]+'" step="0.01" value="0"><span class="val">0</span>';
+  $('joints').appendChild(r);const i=r.children[1],v=r.children[2];sl[j[0]]={i:i,v:v};
+  i.addEventListener('input',()=>{audio();dance='自由姿势';myPlay=false;sync();$('st').textContent='自由姿势';Z[j[0]]=+i.value;});});
+let tt;function toast(s){$('toast').textContent=s;$('toast').style.opacity=1;clearTimeout(tt);tt=setTimeout(()=>$('toast').style.opacity=0,1500);}
+function renderKf(){$('kfs').innerHTML=kfs.map((f,i)=>'<button class="kf" data-i="'+i+'">姿势'+(i+1)+' ✕</button>').join('');}
+$('kfs').onclick=e=>{const i=e.target.getAttribute('data-i');if(i!==null){kfs.splice(+i,1);myPlay=false;renderKf();}};
+$('bPose').onclick=()=>{const p={};for(const k in Z)p[k]=Z[k];kfs.push({p:p,y:y0,x:x0});renderKf();toast('已记录第 '+kfs.length+' 个姿势');};
+$('bClear').onclick=()=>{kfs=[];myPlay=false;renderKf();toast('已清空');};
+$('bPlayMy').onclick=()=>{if(kfs.length<2)return toast('先摆姿势并至少记录 2 个');audio();dance='自由姿势';myPlay=true;sync();$('st').textContent='播放我的舞蹈';};
+
+// camera
+let px=0,py=0,pinch=0,drag=false;
+canvas.addEventListener('pointerdown',e=>{drag=true;px=e.clientX;py=e.clientY;audio();});
+canvas.addEventListener('pointermove',e=>{if(!drag)return;camA-=(e.clientX-px)*.006;camH=Math.max(.4,Math.min(14,camH+(e.clientY-py)*.04));px=e.clientX;py=e.clientY;place();});
+addEventListener('pointerup',()=>drag=false);
+canvas.addEventListener('wheel',e=>{e.preventDefault();camR=Math.max(5,Math.min(26,camR+e.deltaY*.01));place();},{passive:false});
+canvas.addEventListener('touchmove',e=>{if(e.touches.length===2){drag=false;const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+  if(pinch)camR=Math.max(5,Math.min(26,camR-(d-pinch)*.03));pinch=d;place();}},{passive:true});
+canvas.addEventListener('touchend',()=>pinch=0);
+
+let beatT=0,last=performance.now();
+function loop(now){requestAnimationFrame(loop);dt=Math.min(.05,(now-last)/1000);last=now;
+  if(ac){sched();beatT+=dt*bpm/60;}
+  step(beatT);apply();
+  const pulse=ac?(.55+.45*Math.abs(sin(beatT*PI))):.6;
+  ring.material.opacity=pulse;p1.intensity=pulse*1.8;p2.intensity=pulse*1.8;M.glow.emissiveIntensity=.5+pulse;
+  eyeL.scale.y=eyeR.scale.y=Math.abs(sin(beatT*2*PI))>.97?.15:1;
+  antB.position.y=2.05+Math.abs(sin(beatT*8*PI))*.08;
+  spot.position.set(Math.sin(camA+.6)*10,12,Math.cos(camA+.6)*10);
+  for(const k in sl){sl[k].v.textContent=cur[k].toFixed(1);if(document.activeElement!==sl[k].i)sl[k].i.value=cur[k].toFixed(2);}
+  renderer.render(scene,cam);}
+requestAnimationFrame(loop);
+window.__VER='1.0';
+})();
+</script>
+</body>
+</html>
